@@ -16,6 +16,12 @@ async fn main() {
         std::env::set_var("PASSWORD", "admin");
         std::env::set_var("JWT_SECRET", "your-secret-key-here");
     }
+    if std::env::var("DOC_USER").is_err() {
+        std::env::set_var("DOC_USER", "docuser");
+    }
+    if std::env::var("DOC_PASS").is_err() {
+        std::env::set_var("DOC_PASS", "docpass");
+    }
     // Create shared state
     let state = endpoint::CombinedState::new();
 
@@ -24,7 +30,7 @@ async fn main() {
         .merge(endpoint::health_routes())
         .merge(endpoint::auth_routes())
         .merge(endpoint::weather_routes().layer(axum::middleware::from_fn(auth::auth_middleware)))
-        .merge(ui::scalar_routes())
+        .merge(ui::scalar_routes().layer(axum::middleware::from_fn(auth::basic_auth_middleware)))
         .with_state(state);
 
     println!("Running on http://localhost:3000");

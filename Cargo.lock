@@ -802,6 +802,7 @@ name = "scalar_api"
 version = "0.1.0"
 dependencies = [
  "axum 0.7.9",
+ "base64",
  "chrono",
  "dotenv",
  "headers",
