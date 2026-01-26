@@ -1,17 +1,29 @@
 use axum::Router;
+use dotenv;
 
+mod auth;
 mod endpoint;
 mod ui;
 
 #[tokio::main]
 async fn main() {
+    dotenv::dotenv().ok();
+    println!("Current dir: {:?}", std::env::current_dir());
+    println!("USER: {:?}", std::env::var("USER"));
+    // Fallback
+    if std::env::var("USER").is_err() {
+        std::env::set_var("USER", "admin");
+        std::env::set_var("PASSWORD", "admin");
+        std::env::set_var("JWT_SECRET", "your-secret-key-here");
+    }
     // Create shared state
-    let state = endpoint::AppState::new();
+    let state = endpoint::CombinedState::new();
 
     // Define Routes
     let app = Router::new()
         .merge(endpoint::health_routes())
-        .merge(endpoint::weather_routes())
+        .merge(endpoint::auth_routes())
+        .merge(endpoint::weather_routes().layer(axum::middleware::from_fn(auth::auth_middleware)))
         .merge(ui::scalar_routes())
         .with_state(state);
 

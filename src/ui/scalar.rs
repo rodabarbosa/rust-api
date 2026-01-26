@@ -3,9 +3,8 @@ use serde_json;
 use utoipa::OpenApi;
 use utoipa_scalar::Scalar;
 
-use crate::endpoint::AppState;
-
 // Re-export for OpenAPI documentation
+pub use crate::endpoint::auth::{LoginRequest, LoginResponse};
 pub use crate::endpoint::weather::{WeatherForecast, CreateWeatherForecast};
 
 async fn scalar_docs() -> Html<String> {
@@ -20,18 +19,19 @@ async fn scalar_docs() -> Html<String> {
         crate::endpoint::weather::get_weather_forecast,
         crate::endpoint::weather::create_weather_forecast,
         crate::endpoint::weather::update_weather_forecast,
-        crate::endpoint::weather::delete_weather_forecast
+        crate::endpoint::weather::delete_weather_forecast,
+        crate::endpoint::auth::login
     ),
-    components(schemas(WeatherForecast, CreateWeatherForecast)),
+    components(schemas(WeatherForecast, CreateWeatherForecast, LoginRequest, LoginResponse)),
     info(
         title = "Scalar API",
         version = "0.1.0",
-        description = "A simple API with Scalar documentation"
+        description = "A API with Scalar documentation"
     )
 )]
 struct ApiDoc;
 
-pub fn scalar_routes() -> Router<AppState> {
+pub fn scalar_routes() -> Router<crate::endpoint::CombinedState> {
     Router::new()
         .route("/scalar", get(scalar_docs))
 }

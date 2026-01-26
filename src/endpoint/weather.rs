@@ -1,6 +1,7 @@
 ﻿use axum::{
-    extract::{Path, State},
-    http::StatusCode,
+    body,
+    extract::{Path, Request, State},
+    http::{self, StatusCode},
     response::Json,
     routing::{delete, get, post, put},
     Router,
@@ -48,10 +49,12 @@ impl AppState {
         (status = 200, description = "List all weather forecasts", body = Vec<WeatherForecast>)
     )
 )]
-pub async fn get_weather_forecasts(State(state): State<AppState>) -> Json<Vec<WeatherForecast>> {
-    let forecasts = state.forecasts.read().await;
+pub async fn get_weather_forecasts(
+    State(state): State<crate::endpoint::CombinedState>,
+) -> Result<Json<Vec<WeatherForecast>>, StatusCode> {
+    let forecasts = state.weather_state.forecasts.read().await;
     let forecasts_vec: Vec<WeatherForecast> = forecasts.values().cloned().collect();
-    Json(forecasts_vec)
+    Ok(Json(forecasts_vec))
 }
 
 #[utoipa::path(
@@ -66,9 +69,9 @@ pub async fn get_weather_forecasts(State(state): State<AppState>) -> Json<Vec<We
 )]
 pub async fn get_weather_forecast(
     Path(id): Path<String>,
-    State(state): State<AppState>,
+    State(state): State<crate::endpoint::CombinedState>,
 ) -> Result<Json<WeatherForecast>, StatusCode> {
-    let forecasts = state.forecasts.read().await;
+    let forecasts = state.weather_state.forecasts.read().await;
     match forecasts.get(&id) {
         Some(forecast) => Ok(Json(forecast.clone())),
         None => Err(StatusCode::NOT_FOUND),
@@ -86,10 +89,15 @@ pub async fn get_weather_forecast(
     )
 )]
 pub async fn create_weather_forecast(
-    State(state): State<AppState>,
-    Json(create_forecast): Json<CreateWeatherForecast>,
+    State(state): State<crate::endpoint::CombinedState>,
+    req: Request,
 ) -> Result<(StatusCode, Json<WeatherForecast>), StatusCode> {
-    let mut forecasts = state.forecasts.write().await;
+    // Manually deserialize the JSON body
+    let body = req.into_body();
+    let bytes = body::to_bytes(body, usize::MAX).await.map_err(|_| StatusCode::BAD_REQUEST)?;
+    let create_forecast: CreateWeatherForecast = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
+
+    let mut forecasts = state.weather_state.forecasts.write().await;
 
     // Generate a new GUID for the forecast
     let id = Uuid::new_v4().to_string();
@@ -118,10 +126,15 @@ pub async fn create_weather_forecast(
 )]
 pub async fn update_weather_forecast(
     Path(id): Path<String>,
-    State(state): State<AppState>,
-    Json(mut forecast): Json<WeatherForecast>,
+    State(state): State<crate::endpoint::CombinedState>,
+    req: Request,
 ) -> Result<Json<WeatherForecast>, StatusCode> {
-    let mut forecasts = state.forecasts.write().await;
+    // Manually deserialize the JSON body
+    let body = req.into_body();
+    let bytes = body::to_bytes(body, usize::MAX).await.map_err(|_| StatusCode::BAD_REQUEST)?;
+    let mut forecast: WeatherForecast = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
+
+    let mut forecasts = state.weather_state.forecasts.write().await;
 
     if !forecasts.contains_key(&id) {
         return Err(StatusCode::NOT_FOUND);
@@ -144,9 +157,9 @@ pub async fn update_weather_forecast(
 )]
 pub async fn delete_weather_forecast(
     Path(id): Path<String>,
-    State(state): State<AppState>,
+    State(state): State<crate::endpoint::CombinedState>,
 ) -> Result<StatusCode, StatusCode> {
-    let mut forecasts = state.forecasts.write().await;
+    let mut forecasts = state.weather_state.forecasts.write().await;
 
     if forecasts.remove(&id).is_some() {
         Ok(StatusCode::OK)
@@ -155,7 +168,7 @@ pub async fn delete_weather_forecast(
     }
 }
 
-pub fn weather_routes() -> Router<AppState> {
+pub fn weather_routes() -> Router<crate::endpoint::CombinedState> {
     Router::new()
         .route("/weatherforecast", get(get_weather_forecasts))
         .route("/weatherforecast", post(create_weather_forecast))

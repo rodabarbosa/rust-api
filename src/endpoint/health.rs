@@ -1,7 +1,5 @@
 ﻿use axum::{routing::get, Router};
 
-use super::AppState;
-
 #[utoipa::path(
     get,
     path = "/health",
@@ -14,7 +12,7 @@ pub async fn health_check() -> &'static str {
     "alive"
 }
 
-pub fn health_routes() -> Router<AppState> {
+pub fn health_routes() -> Router<crate::endpoint::CombinedState> {
     Router::new()
         .route("/health", get(health_check))
 }
