@@ -1,5 +1,5 @@
 ﻿use axum::{http::StatusCode, routing::post, Json, Router};
-use chrono::{Utc, Duration};
+use chrono::{DateTime, Duration, Utc};
 use jsonwebtoken::{encode, Header, EncodingKey};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -15,6 +15,7 @@ pub struct LoginRequest {
 #[derive(Serialize, ToSchema)]
 pub struct LoginResponse {
     pub token: String,
+    pub expiration: DateTime<Utc>,
 }
 
 #[utoipa::path(
@@ -32,9 +33,10 @@ pub async fn login(Json(login_req): Json<LoginRequest>) -> Result<Json<LoginResp
         return Err(StatusCode::UNAUTHORIZED);
     }
 
+    let expiration = Utc::now() + Duration::hours(24);
     let claims = Claims {
         sub: login_req.username,
-        exp: (Utc::now() + Duration::hours(24)).timestamp() as usize,
+        exp: expiration.timestamp() as usize,
     };
 
     let token = encode(
@@ -44,7 +46,7 @@ pub async fn login(Json(login_req): Json<LoginRequest>) -> Result<Json<LoginResp
     )
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    Ok(Json(LoginResponse { token }))
+    Ok(Json(LoginResponse { token, expiration }))
 }
 
 pub fn auth_routes() -> Router<crate::endpoint::CombinedState> {
