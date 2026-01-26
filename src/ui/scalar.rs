@@ -1,14 +1,30 @@
 ﻿use axum::{routing::get, Router, response::Html};
-use serde_json;
+use serde_json::{json, Value};
 use utoipa::OpenApi;
 use utoipa_scalar::Scalar;
 
 // Re-export for OpenAPI documentation
 pub use crate::endpoint::auth::{LoginRequest, LoginResponse};
 pub use crate::endpoint::weather::{WeatherForecast, CreateWeatherForecast};
+pub use crate::endpoint::Response;
 
 async fn scalar_docs() -> Html<String> {
-    Html(Scalar::new(serde_json::to_value(ApiDoc::openapi()).unwrap()).to_html())
+    let mut openapi: Value = serde_json::to_value(ApiDoc::openapi()).unwrap();
+
+    // Add security scheme
+    if let Some(components) = openapi.get_mut("components") {
+        if let Some(components_obj) = components.as_object_mut() {
+            let security_schemes = json!({
+                "bearer_auth": {
+                    "type": "http",
+                    "scheme": "bearer"
+                }
+            });
+            components_obj.insert("securitySchemes".to_string(), security_schemes);
+        }
+    }
+
+    Html(Scalar::new(openapi).to_html())
 }
 
 #[derive(OpenApi)]
@@ -22,7 +38,9 @@ async fn scalar_docs() -> Html<String> {
         crate::endpoint::weather::delete_weather_forecast,
         crate::endpoint::auth::login
     ),
-    components(schemas(WeatherForecast, CreateWeatherForecast, LoginRequest, LoginResponse)),
+    components(
+        schemas(WeatherForecast, CreateWeatherForecast, LoginRequest, LoginResponse, Response<LoginResponse>, Response<WeatherForecast>, Response<Vec<WeatherForecast>>)
+    ),
     info(
         title = "Scalar API",
         version = "0.1.0",

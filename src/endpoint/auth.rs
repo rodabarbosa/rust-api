@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::auth::{Claims, AUTH_STATE};
+use crate::endpoint::Response;
 
 #[derive(Deserialize, ToSchema)]
 pub struct LoginRequest {
@@ -24,13 +25,16 @@ pub struct LoginResponse {
     tag = "Authentication",
     request_body = LoginRequest,
     responses(
-        (status = 200, description = "Login successful", body = LoginResponse),
-        (status = 401, description = "Invalid credentials")
+        (status = 200, description = "Login successful", body = Response<LoginResponse>),
+        (status = 401, description = "Unauthorized", body = Response<LoginResponse>)
     )
 )]
-pub async fn login(Json(login_req): Json<LoginRequest>) -> Result<Json<LoginResponse>, StatusCode> {
+pub async fn login(Json(login_req): Json<LoginRequest>) -> (StatusCode, Json<Response<LoginResponse>>) {
     if login_req.username != AUTH_STATE.user || login_req.password != AUTH_STATE.password {
-        return Err(StatusCode::UNAUTHORIZED);
+        return (StatusCode::UNAUTHORIZED, Json(Response {
+            data: None,
+            error: Some("Unauthorized".to_string()),
+        }));
     }
 
     let expiration = Utc::now() + Duration::hours(24);
@@ -39,14 +43,22 @@ pub async fn login(Json(login_req): Json<LoginRequest>) -> Result<Json<LoginResp
         exp: expiration.timestamp() as usize,
     };
 
-    let token = encode(
+    let token = match encode(
         &Header::default(),
         &claims,
         &EncodingKey::from_secret(AUTH_STATE.jwt_secret.as_ref()),
-    )
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    ) {
+        Ok(token) => token,
+        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(Response {
+            data: None,
+            error: Some("Token generation failed".to_string()),
+        })),
+    };
 
-    Ok(Json(LoginResponse { token, expiration }))
+    (StatusCode::OK, Json(Response {
+        data: Some(LoginResponse { token, expiration }),
+        error: None,
+    }))
 }
 
 pub fn auth_routes() -> Router<crate::endpoint::CombinedState> {

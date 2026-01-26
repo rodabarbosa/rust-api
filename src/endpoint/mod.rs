@@ -4,21 +4,25 @@ pub mod weather;
 
 pub use auth::auth_routes;
 pub use health::health_routes;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 pub use weather::{weather_routes, AppState};
-
-use crate::auth::AuthState;
 
 #[derive(Clone)]
 pub struct CombinedState {
     pub weather_state: AppState,
-    pub auth_state: AuthState,
 }
 
 impl CombinedState {
     pub fn new() -> Self {
         Self {
             weather_state: AppState::new(),
-            auth_state: AuthState::new(),
         }
     }
+}
+
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+pub struct Response<T> {
+    pub data: Option<T>,
+    pub error: Option<String>,
 }

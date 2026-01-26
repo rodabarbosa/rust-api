@@ -1,7 +1,7 @@
 ﻿use axum::{
     body,
     extract::{Path, Request, State},
-    http::{self, StatusCode},
+    http::StatusCode,
     response::Json,
     routing::{delete, get, post, put},
     Router,
@@ -12,6 +12,8 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use utoipa::ToSchema;
 use uuid::Uuid;
+
+use crate::endpoint::Response;
 
 #[derive(Clone, Serialize, Deserialize, ToSchema)]
 pub struct WeatherForecast {
@@ -45,36 +47,49 @@ impl AppState {
     get,
     path = "/weatherforecast",
     tag = "Weather Forecast",
+    security(("bearer_auth" = [])),
     responses(
-        (status = 200, description = "List all weather forecasts", body = Vec<WeatherForecast>)
+        (status = 200, description = "List all weather forecasts", body = Response<Vec<WeatherForecast>>),
+        (status = 401, description = "Unauthorized", body = Response<Vec<WeatherForecast>>)
     )
 )]
 pub async fn get_weather_forecasts(
     State(state): State<crate::endpoint::CombinedState>,
-) -> Result<Json<Vec<WeatherForecast>>, StatusCode> {
+) -> (StatusCode, Json<Response<Vec<WeatherForecast>>>) {
     let forecasts = state.weather_state.forecasts.read().await;
     let forecasts_vec: Vec<WeatherForecast> = forecasts.values().cloned().collect();
-    Ok(Json(forecasts_vec))
+    (StatusCode::OK, Json(Response {
+        data: Some(forecasts_vec),
+        error: None,
+    }))
 }
 
 #[utoipa::path(
     get,
     path = "/weatherforecast/{id}",
     tag = "Weather Forecast",
+    security(("bearer_auth" = [])),
     params(("id" = String, Path, description = "Weather forecast ID")),
     responses(
-        (status = 200, description = "Weather forecast found", body = WeatherForecast),
-        (status = 404, description = "Weather forecast not found")
+        (status = 200, description = "Weather forecast found", body = Response<WeatherForecast>),
+        (status = 401, description = "Unauthorized", body = Response<WeatherForecast>),
+        (status = 404, description = "Weather forecast not found", body = Response<WeatherForecast>)
     )
 )]
 pub async fn get_weather_forecast(
     Path(id): Path<String>,
     State(state): State<crate::endpoint::CombinedState>,
-) -> Result<Json<WeatherForecast>, StatusCode> {
+) -> (StatusCode, Json<Response<WeatherForecast>>) {
     let forecasts = state.weather_state.forecasts.read().await;
     match forecasts.get(&id) {
-        Some(forecast) => Ok(Json(forecast.clone())),
-        None => Err(StatusCode::NOT_FOUND),
+        Some(forecast) => (StatusCode::OK, Json(Response {
+            data: Some(forecast.clone()),
+            error: None,
+        })),
+        None => (StatusCode::NOT_FOUND, Json(Response {
+            data: None,
+            error: Some("Weather forecast not found".to_string()),
+        })),
     }
 }
 
@@ -82,20 +97,34 @@ pub async fn get_weather_forecast(
     post,
     path = "/weatherforecast",
     tag = "Weather Forecast",
+    security(("bearer_auth" = [])),
     request_body = CreateWeatherForecast,
     responses(
-        (status = 201, description = "Weather forecast created", body = WeatherForecast),
-        (status = 400, description = "Invalid input")
+        (status = 201, description = "Weather forecast created", body = Response<WeatherForecast>),
+        (status = 401, description = "Unauthorized", body = Response<WeatherForecast>),
+        (status = 400, description = "Invalid input", body = Response<WeatherForecast>)
     )
 )]
 pub async fn create_weather_forecast(
     State(state): State<crate::endpoint::CombinedState>,
     req: Request,
-) -> Result<(StatusCode, Json<WeatherForecast>), StatusCode> {
+) -> (StatusCode, Json<Response<WeatherForecast>>) {
     // Manually deserialize the JSON body
     let body = req.into_body();
-    let bytes = body::to_bytes(body, usize::MAX).await.map_err(|_| StatusCode::BAD_REQUEST)?;
-    let create_forecast: CreateWeatherForecast = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let bytes = match body::to_bytes(body, usize::MAX).await {
+        Ok(bytes) => bytes,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(Response {
+            data: None,
+            error: Some("Failed to read request body".to_string()),
+        })),
+    };
+    let create_forecast: CreateWeatherForecast = match serde_json::from_slice(&bytes) {
+        Ok(cf) => cf,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(Response {
+            data: None,
+            error: Some("Invalid JSON".to_string()),
+        })),
+    };
 
     let mut forecasts = state.weather_state.forecasts.write().await;
 
@@ -110,61 +139,93 @@ pub async fn create_weather_forecast(
     };
 
     forecasts.insert(id, forecast.clone());
-    Ok((StatusCode::CREATED, Json(forecast)))
+    (StatusCode::CREATED, Json(Response {
+        data: Some(forecast),
+        error: None,
+    }))
 }
 
 #[utoipa::path(
     put,
     path = "/weatherforecast/{id}",
     tag = "Weather Forecast",
+    security(("bearer_auth" = [])),
     params(("id" = String, Path, description = "Weather forecast ID")),
     request_body = WeatherForecast,
     responses(
-        (status = 200, description = "Weather forecast updated", body = WeatherForecast),
-        (status = 404, description = "Weather forecast not found")
+        (status = 200, description = "Weather forecast updated", body = Response<WeatherForecast>),
+        (status = 400, description = "Invalid input", body = Response<WeatherForecast>),
+        (status = 401, description = "Unauthorized", body = Response<WeatherForecast>),
+        (status = 404, description = "Weather forecast not found", body = Response<WeatherForecast>)
     )
 )]
 pub async fn update_weather_forecast(
     Path(id): Path<String>,
     State(state): State<crate::endpoint::CombinedState>,
     req: Request,
-) -> Result<Json<WeatherForecast>, StatusCode> {
+) -> (StatusCode, Json<Response<WeatherForecast>>) {
     // Manually deserialize the JSON body
     let body = req.into_body();
-    let bytes = body::to_bytes(body, usize::MAX).await.map_err(|_| StatusCode::BAD_REQUEST)?;
-    let mut forecast: WeatherForecast = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let bytes = match body::to_bytes(body, usize::MAX).await {
+        Ok(bytes) => bytes,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(Response {
+            data: None,
+            error: Some("Failed to read request body".to_string()),
+        })),
+    };
+    let mut forecast: WeatherForecast = match serde_json::from_slice(&bytes) {
+        Ok(f) => f,
+        Err(_) => return (StatusCode::BAD_REQUEST, Json(Response {
+            data: None,
+            error: Some("Invalid JSON".to_string()),
+        })),
+    };
 
     let mut forecasts = state.weather_state.forecasts.write().await;
 
     if !forecasts.contains_key(&id) {
-        return Err(StatusCode::NOT_FOUND);
+        return (StatusCode::NOT_FOUND, Json(Response {
+            data: None,
+            error: Some("Weather forecast not found".to_string()),
+        }));
     }
 
     forecast.id = id.clone();
     forecasts.insert(id, forecast.clone());
-    Ok(Json(forecast))
+    (StatusCode::OK, Json(Response {
+        data: Some(forecast),
+        error: None,
+    }))
 }
 
 #[utoipa::path(
     delete,
     path = "/weatherforecast/{id}",
     tag = "Weather Forecast",
+    security(("bearer_auth" = [])),
     params(("id" = String, Path, description = "Weather forecast ID")),
     responses(
-        (status = 200, description = "Weather forecast deleted"),
-        (status = 404, description = "Weather forecast not found")
+        (status = 200, description = "Weather forecast deleted", body = Response<String>),
+        (status = 401, description = "Unauthorized", body = Response<String>),
+        (status = 404, description = "Weather forecast not found", body = Response<String>)
     )
 )]
 pub async fn delete_weather_forecast(
     Path(id): Path<String>,
     State(state): State<crate::endpoint::CombinedState>,
-) -> Result<StatusCode, StatusCode> {
+) -> (StatusCode, Json<Response<String>>) {
     let mut forecasts = state.weather_state.forecasts.write().await;
 
     if forecasts.remove(&id).is_some() {
-        Ok(StatusCode::OK)
+        (StatusCode::OK, Json(Response {
+            data: Some("Deleted".to_string()),
+            error: None,
+        }))
     } else {
-        Err(StatusCode::NOT_FOUND)
+        (StatusCode::NOT_FOUND, Json(Response {
+            data: None,
+            error: Some("Weather forecast not found".to_string()),
+        }))
     }
 }
 
