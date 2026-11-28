@@ -42,7 +42,7 @@ impl AuthState {
     }
 }
 
-pub static AUTH_STATE: Lazy<AuthState> = Lazy::new(|| AuthState::new());
+pub static AUTH_STATE: Lazy<AuthState> = Lazy::new(AuthState::new);
 
 pub async fn auth_middleware(mut req: Request, next: Next) -> Response {
     let auth_header = req

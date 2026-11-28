@@ -1,5 +1,4 @@
 use axum::Router;
-use dotenv;
 
 mod auth;
 mod endpoint;
@@ -27,6 +26,7 @@ async fn main() {
 
     // Define Routes
     let app = Router::new()
+        .merge(endpoint::root_routes())
         .merge(endpoint::health_routes())
         .merge(endpoint::auth_routes())
         .merge(endpoint::weather_routes().layer(axum::middleware::from_fn(auth::auth_middleware)))
